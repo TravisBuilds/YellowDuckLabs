@@ -111,3 +111,30 @@ To run manually:
 ./deploy/daily-refresh.sh
 tail -50 /var/log/firewatch-refresh.log
 ```
+
+## 7. Redeploy after the Next.js / container hardening fix
+
+After pulling a release that upgrades Next.js/React and hardens the web/api containers:
+
+```bash
+cd FireWatch
+git pull
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build web api
+```
+
+That rebuilds the web image (patched Next.js, non-root user) and the api image, then recreates those services with a read-only root filesystem, dropped capabilities, and json-file log rotation (`max-size` / `max-file`). Caddy and Postgres only need a recreate if you want the new logging options on them too:
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d
+```
+
+If the existing `firewatch_cache` volume was created while the API ran as root, the non-root API user may not be able to write it. Fix once:
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production exec -u root api \
+  chown -R 1001:1001 /data/cache
+```
+
+### Rotate `.env.production` secrets after the incident
+
+The production web container was compromised (RCE / XMRig). Treat every secret that lived in `.env.production` or was reachable from that container as exposed: rotate `POSTGRES_PASSWORD` (and matching `DATABASE_URL`), `FIRMS_MAP_KEY`, SMTP credentials, Anthropic/API keys, and any other tokens, then recreate `api` (and `db` if the DB password changed) so the new values load.

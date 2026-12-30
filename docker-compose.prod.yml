@@ -5,10 +5,17 @@
 # Caddy terminates TLS for $DOMAIN (yellowducklabs.org) and proxies /api to
 # FastAPI so the browser stays on one origin.
 
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   db:
     image: postgis/postgis:16-3.4
     restart: unless-stopped
+    logging: *default-logging
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-firewatch}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.production}
@@ -26,6 +33,14 @@ services:
   api:
     build: ./backend
     restart: unless-stopped
+    logging: *default-logging
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     env_file:
       - .env.production
     environment:
@@ -46,6 +61,16 @@ services:
       args:
         NEXT_PUBLIC_API_BASE: ""
     restart: unless-stopped
+    logging: *default-logging
+    read_only: true
+    tmpfs:
+      # Next.js needs scratch space and an image/fetch cache under .next/cache.
+      - /tmp:size=64m,mode=1777
+      - /app/.next/cache:size=256m,uid=1001,gid=1001,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       - api
     expose:
@@ -54,6 +79,7 @@ services:
   caddy:
     image: caddy:2.8-alpine
     restart: unless-stopped
+    logging: *default-logging
     ports:
       - "80:80"
       - "443:443"
